@@ -1,0 +1,253 @@
+use crate::app::TypingMode;
+
+#[derive(Debug, Clone, Copy)]
+pub struct KeyStroke {
+    pub vk: u32,
+    pub shift: bool,
+    pub ctrl: bool,
+    pub alt: bool,
+}
+
+pub fn translate(mode: TypingMode, key: KeyStroke) -> Option<&'static str> {
+    if key.ctrl || key.alt {
+        return None;
+    }
+
+    match mode {
+        TypingMode::English => None,
+        TypingMode::Unicode => bijoy_52_unicode(key),
+        TypingMode::Classic => bijoy_classic_sutonny(key),
+    }
+}
+
+fn bijoy_52_unicode(key: KeyStroke) -> Option<&'static str> {
+    let ch = ascii_key(key.vk, key.shift)?;
+
+    // Boilerplate Bijoy-style table. Expand this with a verified Bijoy 52
+    // layout chart before release, especially for conjunct and kar sequences.
+    match ch {
+        'a' => Some("ৃ"),
+        'A' => Some("র্"),
+        's' => Some("ু"),
+        'S' => Some("ূ"),
+        'd' => Some("ি"),
+        'D' => Some("ী"),
+        'f' => Some("া"),
+        'F' => Some("অ"),
+        'g' => Some("্"),
+        'G' => Some("।"),
+        'h' => Some("ব"),
+        'H' => Some("ভ"),
+        'j' => Some("ক"),
+        'J' => Some("খ"),
+        'k' => Some("ত"),
+        'K' => Some("থ"),
+        'l' => Some("দ"),
+        'L' => Some("ধ"),
+        ';' => Some("চ"),
+        ':' => Some("ছ"),
+        '\'' => Some("ট"),
+        '"' => Some("ঠ"),
+        'q' => Some("ঙ"),
+        'Q' => Some("ং"),
+        'w' => Some("য"),
+        'W' => Some("য়"),
+        'e' => Some("ড"),
+        'E' => Some("ঢ"),
+        'r' => Some("প"),
+        'R' => Some("ফ"),
+        't' => Some("ট"),
+        'T' => Some("ঠ"),
+        'y' => Some("চ"),
+        'Y' => Some("ছ"),
+        'u' => Some("জ"),
+        'U' => Some("ঝ"),
+        'i' => Some("হ"),
+        'I' => Some("ঞ"),
+        'o' => Some("গ"),
+        'O' => Some("ঘ"),
+        'p' => Some("ড়"),
+        'P' => Some("ঢ়"),
+        'z' => Some("্র"),
+        'Z' => Some("্য"),
+        'x' => Some("ও"),
+        'X' => Some("ঔ"),
+        'c' => Some("এ"),
+        'C' => Some("ঐ"),
+        'v' => Some("র"),
+        'V' => Some("ল"),
+        'b' => Some("ন"),
+        'B' => Some("ণ"),
+        'n' => Some("স"),
+        'N' => Some("ষ"),
+        'm' => Some("ম"),
+        'M' => Some("শ"),
+        ',' => Some(","),
+        '<' => Some("ষ"),
+        '.' => Some("."),
+        '>' => Some("।"),
+        '/' => Some("য়"),
+        '?' => Some("?"),
+        _ => None,
+    }
+}
+
+fn bijoy_classic_sutonny(key: KeyStroke) -> Option<&'static str> {
+    let ch = ascii_key(key.vk, key.shift)?;
+
+    // SutonnyMJ is a legacy font encoding: these are Latin/ANSI codepoints
+    // whose glyphs render as Bangla only when the target text uses SutonnyMJ.
+    match ch {
+        'a' => Some("„"),
+        'A' => Some("©"),
+        's' => Some("z"),
+        'S' => Some("y"),
+        'd' => Some("w"),
+        'D' => Some("x"),
+        'f' => Some("v"),
+        'F' => Some("A"),
+        'g' => Some("&"),
+        'G' => Some("Ð"),
+        'h' => Some("e"),
+        'H' => Some("f"),
+        'j' => Some("K"),
+        'J' => Some("L"),
+        'k' => Some("Z"),
+        'K' => Some("_"),
+        'l' => Some("`"),
+        'L' => Some("a"),
+        ';' => Some("P"),
+        ':' => Some("Q"),
+        '\'' => Some("U"),
+        '"' => Some("V"),
+        'q' => Some("O"),
+        'Q' => Some("s"),
+        'w' => Some("h"),
+        'W' => Some("q"),
+        'e' => Some("W"),
+        'E' => Some("X"),
+        'r' => Some("c"),
+        'R' => Some("d"),
+        't' => Some("U"),
+        'T' => Some("V"),
+        'y' => Some("P"),
+        'Y' => Some("Q"),
+        'u' => Some("R"),
+        'U' => Some("S"),
+        'i' => Some("n"),
+        'I' => Some("T"),
+        'o' => Some("M"),
+        'O' => Some("N"),
+        'p' => Some("o"),
+        'P' => Some("p"),
+        'z' => Some("ª"),
+        'Z' => Some("¨"),
+        'x' => Some("I"),
+        'X' => Some("J"),
+        'c' => Some("G"),
+        'C' => Some("H"),
+        'v' => Some("i"),
+        'V' => Some("j"),
+        'b' => Some("b"),
+        'B' => Some("Y"),
+        'n' => Some("m"),
+        'N' => Some("l"),
+        'm' => Some("g"),
+        'M' => Some("k"),
+        _ => None,
+    }
+}
+
+fn ascii_key(vk: u32, shift: bool) -> Option<char> {
+    let c = match vk {
+        0x30..=0x39 => char::from_u32(vk)?,
+        0x41..=0x5A => {
+            let lower = char::from_u32(vk + 32)?;
+            if shift {
+                lower.to_ascii_uppercase()
+            } else {
+                lower
+            }
+        }
+        0xBA => {
+            if shift {
+                ':'
+            } else {
+                ';'
+            }
+        }
+        0xBB => {
+            if shift {
+                '+'
+            } else {
+                '='
+            }
+        }
+        0xBC => {
+            if shift {
+                '<'
+            } else {
+                ','
+            }
+        }
+        0xBD => {
+            if shift {
+                '_'
+            } else {
+                '-'
+            }
+        }
+        0xBE => {
+            if shift {
+                '>'
+            } else {
+                '.'
+            }
+        }
+        0xBF => {
+            if shift {
+                '?'
+            } else {
+                '/'
+            }
+        }
+        0xC0 => {
+            if shift {
+                '~'
+            } else {
+                '`'
+            }
+        }
+        0xDB => {
+            if shift {
+                '{'
+            } else {
+                '['
+            }
+        }
+        0xDC => {
+            if shift {
+                '|'
+            } else {
+                '\\'
+            }
+        }
+        0xDD => {
+            if shift {
+                '}'
+            } else {
+                ']'
+            }
+        }
+        0xDE => {
+            if shift {
+                '"'
+            } else {
+                '\''
+            }
+        }
+        _ => return None,
+    };
+
+    Some(c)
+}
