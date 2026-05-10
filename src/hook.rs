@@ -1,5 +1,5 @@
 use std::mem::size_of;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::thread;
 
 use anyhow::{Context, Result, anyhow};
@@ -9,7 +9,7 @@ use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     GetAsyncKeyState, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP,
     KEYEVENTF_UNICODE, SendInput, VIRTUAL_KEY, VK_CONTROL, VK_LCONTROL, VK_LMENU, VK_LSHIFT,
-    VK_MENU, VK_RCONTROL, VK_RMENU, VK_RSHIFT, VK_SHIFT,
+    VK_BACK, VK_MENU, VK_RCONTROL, VK_RMENU, VK_RSHIFT, VK_SHIFT,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     CallNextHookEx, DispatchMessageW, GetMessageW, KBDLLHOOKSTRUCT, LLKHF_INJECTED, MSG,
@@ -22,9 +22,15 @@ use crate::mapping::{self, KeyStroke};
 
 static HOOK_CONTEXT: OnceCell<HookContext> = OnceCell::new();
 
+struct JuktoState {
+    pending: Option<&'static str>,
+    last_sent: &'static str,
+}
+
 struct HookContext {
     mode: Arc<SharedMode>,
     app: AppHandle,
+    jukto: Mutex<JuktoState>,
 }
 
 pub fn start(mode: Arc<SharedMode>, app: AppHandle) -> thread::JoinHandle<Result<()>> {
@@ -35,7 +41,14 @@ pub fn start(mode: Arc<SharedMode>, app: AppHandle) -> thread::JoinHandle<Result
 }
 
 fn run_hook_thread(mode: Arc<SharedMode>, app: AppHandle) -> Result<()> {
-    let _ = HOOK_CONTEXT.set(HookContext { mode, app });
+    let _ = HOOK_CONTEXT.set(HookContext {
+        mode,
+        app,
+        jukto: Mutex::new(JuktoState {
+            pending: None,
+            last_sent: "",
+        }),
+    });
 
     let module = unsafe { GetModuleHandleW(None).context("GetModuleHandleW failed")? };
     let hook = unsafe {
@@ -106,7 +119,45 @@ unsafe extern "system" fn keyboard_proc(code: i32, w_param: WPARAM, l_param: LPA
             alt: is_down(VK_MENU.0) || is_down(VK_LMENU.0) || is_down(VK_RMENU.0),
         };
 
-        if let Some(text) = mapping::translate(mode, key) {
+        if mode == TypingMode::Classic {
+            let mut jukto = context.jukto.lock().unwrap();
+
+            // Resolve pending jukto state
+            if let Some(previous) = jukto.pending {
+                if let Some(current) = mapping::translate(mode, key) {
+                    if let Some(conjunct) = mapping::bijoy_classic_jukto(previous, current) {
+                        for _ in 0..previous.chars().count() {
+                            inject_backspace();
+                        }
+                        inject_text(conjunct);
+                        jukto.last_sent = conjunct;
+                    } else {
+                        inject_text("&");
+                        inject_text(current);
+                        jukto.last_sent = current;
+                    }
+                } else {
+                    jukto.pending = None;
+                    if !key.ctrl && !key.alt {
+                        inject_text("&");
+                    }
+                    return unsafe { CallNextHookEx(None, code, w_param, l_param) };
+                }
+                jukto.pending = None;
+                return LRESULT(1);
+            }
+
+            // Normal key processing
+            if let Some(text) = mapping::translate(mode, key) {
+                if text == "&" && mapping::is_bijoy_consonant(jukto.last_sent) {
+                    jukto.pending = Some(jukto.last_sent);
+                } else {
+                    inject_text(text);
+                    jukto.last_sent = text;
+                }
+                return LRESULT(1);
+            }
+        } else if let Some(text) = mapping::translate(mode, key) {
             inject_text(text);
             return LRESULT(1);
         }
@@ -141,6 +192,38 @@ fn inject_text(text: &str) {
     for unit in text.encode_utf16() {
         send_unicode_unit(unit, false);
         send_unicode_unit(unit, true);
+    }
+}
+
+fn inject_backspace() {
+    let down = INPUT {
+        r#type: INPUT_KEYBOARD,
+        Anonymous: INPUT_0 {
+            ki: KEYBDINPUT {
+                wVk: VK_BACK,
+                wScan: 0,
+                dwFlags: KEYBD_EVENT_FLAGS(0),
+                time: 0,
+                dwExtraInfo: 0,
+            },
+        },
+    };
+
+    let up = INPUT {
+        r#type: INPUT_KEYBOARD,
+        Anonymous: INPUT_0 {
+            ki: KEYBDINPUT {
+                wVk: VK_BACK,
+                wScan: 0,
+                dwFlags: KEYEVENTF_KEYUP,
+                time: 0,
+                dwExtraInfo: 0,
+            },
+        },
+    };
+
+    unsafe {
+        let _ = SendInput(&[down, up], size_of::<INPUT>() as i32);
     }
 }
 

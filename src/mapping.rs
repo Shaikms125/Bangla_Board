@@ -20,6 +20,121 @@ pub fn translate(mode: TypingMode, key: KeyStroke) -> Option<&'static str> {
     }
 }
 
+pub fn is_bijoy_consonant(ch: &str) -> bool {
+    matches!(
+        ch,
+        "K" | "L" | "M" | "N" | "O" | "P" | "Q" | "R" | "S" | "T" | "U" | "V" | "W" | "X" | "Y"
+        | "Z" | "_" | "`" | "a" | "b" | "c" | "d" | "e" | "f" | "g" | "h" | "i" | "j" | "k"
+        | "l" | "m" | "n" | "o" | "p" | "q" | "r"
+    )
+}
+
+pub fn bijoy_classic_jukto(first: &str, second: &str) -> Option<&'static str> {
+    match (first, second) {
+        // ক series
+        ("K", "Z") => Some("³"),   // ক্ত
+        ("K", "l") => Some("¶"),   // ক্ষ
+        ("K", "i") => Some("µ"),   // ক্র
+        ("K", "j") => Some("K¬"),  // ক্ল
+        ("K", "U") => Some("±"),   // ক্ট
+        ("K", "K") => Some("°"),   // ক্ক
+        ("K", "g") => Some("´"),   // ক্ম
+        ("K", "m") => Some("·"),   // ক্স
+        ("K", "e") => Some("K¡"),  // ক্ব
+
+        // খ series
+        ("L", "h") => Some("L¨"),  // খ্য
+        ("L", "i") => Some("Lª"),  // খ্র
+
+        // গ series
+        ("M", "i") => Some("Mª"),  // গ্র
+        ("M", "a") => Some("»"),   // গ্ধ
+
+        // ঘ series
+        ("N", "h") => Some("N¨"),  // ঘ্য
+        ("N", "i") => Some("Nª"),  // ঘ্র
+
+        // ঙ series
+        ("O", "K") => Some("¼"),   // ঙ্ক
+        ("O", "M") => Some("½"),   // ঙ্গ
+
+        // চ series
+        ("P", "e") => Some("P¡"),  // চ্ব
+
+        // জ series
+        ("R", "T") => Some("Á"),   // জ্ঞ
+        ("R", "e") => Some("R¡"),  // জ্ব
+
+        // ঞ series
+        ("T", "P") => Some("Â"),   // ঞ্চ
+        ("T", "Q") => Some("Ã"),   // ঞ্ছ
+        ("T", "R") => Some("Ä"),   // ঞ্জ
+
+        // ট series
+        ("U", "U") => Some("Æ"),   // ট্ট
+
+        // ড series
+        ("W", "e") => Some("W¡"),  // ড্ব
+
+        // ণ series
+        ("Y", "U") => Some("È"),   // ণ্ট
+        ("Y", "V") => Some("É"),   // ণ্ঠ
+        ("Y", "W") => Some("Ê"),   // ণ্ড
+
+        // ত series
+        ("Z", "Z") => Some("Ë"),   // ত্ত
+        ("Z", "i") => Some("Î"),   // ত্র
+
+        // দ series
+        ("`", "e") => Some("Ø"),   // দ্ব
+        ("`", "a") => Some("×"),   // দ্ধ
+        ("`", "`") => Some("Ï"),   // দ্দ
+
+        // ধ series
+        ("a", "h") => Some("a¨"),  // ধ্য
+        ("a", "i") => Some("aª"),  // ধ্র
+
+        // ন series
+        ("b", "W") => Some("Û"),   // ন্ড
+        ("b", "a") => Some("Ü"),   // ন্ধ
+
+        // প series
+        ("c", "U") => Some("Þ"),   // প্ট
+        ("c", "i") => Some("cª"),  // প্র
+
+        // ফ series
+        ("d", "i") => Some("dª"),  // ফ্র
+
+        // ব series
+        ("e", "`") => Some("ã"),   // ব্দ
+        ("e", "a") => Some("ä"),   // ব্ধ
+        ("e", "e") => Some("e¡"),  // ব্ব
+
+        // ভ series
+        ("f", "i") => Some("å"),   // ভ্র
+
+        // ম series
+        ("g", "b") => Some("æ"),   // ম্ন
+
+        // য series
+        ("h", "i") => Some("hª"),  // য্র
+
+        // ল series
+        ("j", "e") => Some("j¡"),  // ল্ব
+        ("j", "h") => Some("j¨"),  // ল্য
+
+        // ষ series
+        ("l", "Y") => Some("ò"),   // ষ্ণ
+        ("l", "U") => Some("ó"),   // ষ্ট
+        ("l", "V") => Some("ô"),   // ষ্ঠ
+
+        // স series
+        ("m", "e") => Some("m¡"),  // স্ব
+
+        _ => None,
+    }
+}
+
 fn bijoy_52_unicode(key: KeyStroke) -> Option<&'static str> {
     let ch = ascii_key(key.vk, key.shift)?;
 
