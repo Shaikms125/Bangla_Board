@@ -6,7 +6,7 @@ edition = "2024"
 [dependencies]
 anyhow = "1"
 crossbeam-channel = "0.5"
-iced = { version = "0.14", default-features = false, features = ["tiny-skia", "thread-pool", "fira-sans"] }
+iced = { version = "0.14", default-features = false, features = ["tiny-skia", "svg", "thread-pool", "fira-sans"] }
 once_cell = "1"
 parking_lot = "0.12"
 thiserror = "2"

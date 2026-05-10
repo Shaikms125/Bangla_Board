@@ -1,0 +1,1058 @@
+use crossbeam_channel::Receiver;
+use iced::futures::SinkExt;
+use iced::font::{self, Font};
+use iced::widget::{Space, button, column, container, mouse_area, row, svg, text};
+use iced::{Background, Border, Color, Element, Length, Padding, Subscription, Task, window};
+
+use once_cell::sync::OnceCell;
+
+use windows::Win32::UI::WindowsAndMessaging::{
+    GetForegroundWindow, ShowWindow, SW_MINIMIZE,
+};
+
+use crate::app::{AppEvent, AppHandle, TypingMode};
+use crate::config;
+
+static APP_EVENTS: OnceCell<Receiver<AppEvent>> = OnceCell::new();
+
+// === SVG Handles (embedded at compile time) ===
+
+static APPS_SVG: once_cell::sync::Lazy<svg::Handle> = once_cell::sync::Lazy::new(|| {
+    svg::Handle::from_memory(include_bytes!("../assets/icons/apps.svg"))
+});
+
+static SETTINGS_SVG: once_cell::sync::Lazy<svg::Handle> = once_cell::sync::Lazy::new(|| {
+    svg::Handle::from_memory(include_bytes!("../assets/icons/settings.svg"))
+});
+
+static EXIT_SVG: once_cell::sync::Lazy<svg::Handle> = once_cell::sync::Lazy::new(|| {
+    svg::Handle::from_memory(include_bytes!("../assets/icons/exit.svg"))
+});
+
+// === Dark Theme — Neutral Precision Palette ===
+
+const WINDOW_BG: Color = Color::from_rgb8(0x18, 0x18, 0x1B);
+const SIDEBAR_BG: Color = Color::from_rgb8(0x11, 0x11, 0x13);
+const PRIMARY_TEXT: Color = Color::from_rgb8(0xFF, 0xFF, 0xFF);
+const SECONDARY_TEXT: Color = Color::from_rgba(1.0, 1.0, 1.0, 0.5);
+const MUTED_TEXT: Color = Color::from_rgba(1.0, 1.0, 1.0, 0.3);
+
+const PRIMARY_ACCENT: Color = Color::from_rgb8(0xFF, 0xFF, 0xFF);
+const BORDER_LIGHT: Color = Color::from_rgba(1.0, 1.0, 1.0, 0.05);
+const BORDER_STANDARD: Color = Color::from_rgba(1.0, 1.0, 1.0, 0.1);
+const HOVER_OVERLAY: Color = Color::from_rgba(1.0, 1.0, 1.0, 0.02);
+const ACTIVE_OVERLAY: Color = Color::from_rgba(1.0, 1.0, 1.0, 0.05);
+
+const RED: Color = Color::from_rgb8(0xEF, 0x44, 0x44);
+const RED_BG: Color = Color::from_rgba(239.0 / 255.0, 68.0 / 255.0, 68.0 / 255.0, 0.1);
+
+const TRANSPARENT: Color = Color::from_rgba(0.0, 0.0, 0.0, 0.0);
+
+const RADIUS_BASE: f32 = 12.0;
+const RADIUS_COMP: f32 = 8.0;
+
+// === Typography ===
+
+const JB_MONO: Font = Font {
+    family: font::Family::Name("JetBrains Mono"),
+    weight: font::Weight::Normal,
+    stretch: font::Stretch::Normal,
+    style: font::Style::Normal,
+};
+
+const JB_MONO_MEDIUM: Font = Font {
+    family: font::Family::Name("JetBrains Mono"),
+    weight: font::Weight::Medium,
+    stretch: font::Stretch::Normal,
+    style: font::Style::Normal,
+};
+
+#[derive(Debug, Clone)]
+pub enum Message {
+    SetMode(TypingMode),
+    Navigate(Page),
+    ToggleStartup(bool),
+    ToggleStartupFailed(bool),
+    StartupConfigLoaded(bool),
+    Exit,
+    MinimizeWindow(window::Id),
+    DragWindow(window::Id),
+    External(AppEvent),
+    Opened(window::Id),
+    CloseWindow(window::Id),
+    NoOp,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Page {
+    Main,
+    Settings,
+}
+
+pub struct BanglaBoard {
+    app: AppHandle,
+    events: Receiver<AppEvent>,
+    mode: TypingMode,
+    page: Page,
+    startup_enabled: bool,
+    window: Option<window::Id>,
+}
+
+impl BanglaBoard {
+    pub fn boot((app, events): (AppHandle, Receiver<AppEvent>)) -> (Self, Task<Message>) {
+        let _ = APP_EVENTS.set(events.clone());
+        let state = Self {
+            mode: app.mode(),
+            app,
+            events,
+            page: Page::Main,
+            startup_enabled: false,
+            window: None,
+        };
+
+        let open = open_window();
+        let fonts = load_fonts();
+        let load_config = Task::perform(
+            async { config::is_startup_enabled().unwrap_or(false) },
+            Message::StartupConfigLoaded,
+        );
+        (state, Task::batch([open, fonts, load_config]))
+    }
+
+    pub fn update(&mut self, message: Message) -> Task<Message> {
+        match message {
+            Message::SetMode(mode) => {
+                self.mode = mode;
+                self.app.set_mode(mode);
+                Task::none()
+            }
+            Message::Navigate(page) => {
+                self.page = page;
+                Task::none()
+            }
+            Message::ToggleStartup(enabled) => {
+                self.startup_enabled = enabled;
+                Task::perform(
+                    async move {
+                        config::set_startup_enabled(enabled).is_ok()
+                    },
+                    move |success| {
+                        if success {
+                            Message::NoOp
+                        } else {
+                            Message::ToggleStartupFailed(!enabled) // Revert state on failure
+                        }
+                    }
+                )
+            }
+            Message::ToggleStartupFailed(revert_to) => {
+                self.startup_enabled = revert_to;
+                Task::none()
+            }
+            Message::StartupConfigLoaded(enabled) => {
+                self.startup_enabled = enabled;
+                Task::none()
+            }
+            Message::Exit => {
+                self.app.exit();
+                iced::exit()
+            }
+            Message::MinimizeWindow(_id) => {
+                unsafe {
+                    let hwnd = GetForegroundWindow();
+                    if !hwnd.is_invalid() {
+                        let _ = ShowWindow(hwnd, SW_MINIMIZE);
+                    }
+                }
+                Task::none()
+            }
+            Message::DragWindow(id) => {
+                window::drag(id)
+            }
+            Message::External(AppEvent::ModeChanged(mode)) => {
+                self.mode = mode;
+                Task::none()
+            }
+            Message::External(AppEvent::ShowWindow) => {
+                if self.window.is_some() {
+                    Task::none()
+                } else {
+                    open_window()
+                }
+            }
+            Message::External(AppEvent::Exit) => iced::exit(),
+            Message::Opened(id) => {
+                self.window = Some(id);
+                Task::none()
+            }
+            Message::CloseWindow(id) => {
+                if self.window == Some(id) {
+                    self.window = None;
+                }
+                window::close(id)
+            }
+            Message::NoOp => Task::none(),
+        }
+    }
+
+    pub fn subscription(&self) -> Subscription<Message> {
+        let _keep_receiver_alive = &self.events;
+        let app_events = Subscription::run(app_event_stream);
+        let close_events = window::close_events().map(Message::CloseWindow);
+
+        Subscription::batch([app_events, close_events])
+    }
+
+    pub fn view(&self, id: window::Id) -> Element<'_, Message> {
+        let content = row![
+            side_nav(self.page, id),
+            vertical_divider(),
+            column![title_bar(id), self.main_area()]
+                .width(Length::Fill)
+                .height(Length::Fill),
+        ]
+        .width(Length::Fill)
+        .height(Length::Fill);
+
+        container(content)
+            .width(Length::Fill)
+            .height(Length::Fill)
+            .style(|_: &iced::Theme| iced::widget::container::Style {
+                text_color: None,
+                background: Some(Background::Color(WINDOW_BG)),
+                border: Border {
+                    color: BORDER_STANDARD,
+                    width: 1.0,
+                    radius: RADIUS_BASE.into(),
+                },
+                shadow: Default::default(),
+                snap: false,
+            })
+            .into()
+    }
+
+    fn main_area(&self) -> Element<'_, Message> {
+        match self.page {
+            Page::Main => self.typing_modes_page(),
+            Page::Settings => self.settings_page(),
+        }
+    }
+
+    fn typing_modes_page(&self) -> Element<'_, Message> {
+        container(
+            column![
+                column![
+                    text("SELECT TYPING MODE")
+                        .size(20)
+                        .font(JB_MONO)
+                        .color(PRIMARY_TEXT),
+                    Space::new().height(Length::Fixed(4.0)),
+                    text("Use unicode or bijoy classic to type in Bangla.")
+                        .size(12)
+                        .font(JB_MONO)
+                        .color(SECONDARY_TEXT),
+                ],
+                Space::new().height(Length::Fixed(24.0)),
+                column![
+                    mode_card(
+                        TypingMode::English,
+                        self.mode,
+                        "E",
+                        "English",
+                        "CTRL ALT E",
+                    ),
+                    mode_card(
+                        TypingMode::Unicode,
+                        self.mode,
+                        "U",
+                        "Unicode",
+                        "CTRL ALT V",
+                    ),
+                    mode_card(
+                        TypingMode::Classic,
+                        self.mode,
+                        "B",
+                        "Bijoy Classic",
+                        "CTRL ALT B",
+                    ),
+                    
+                ]
+                .spacing(8)
+                .width(Length::Fill),
+                Space::new().height(Length::Fixed(24.0)),
+                info_notice(
+                    "Notice",
+                    "Bijoy Classic requires ANSI compatible fonts installed on your system.",
+                ),
+            ]
+            .spacing(0)
+            .width(Length::Fill),
+        )
+        .padding(24)
+        .width(Length::Fill)
+        .height(Length::Fill)
+        .style(|_: &iced::Theme| iced::widget::container::Style {
+            background: Some(Background::Color(WINDOW_BG)),
+            ..Default::default()
+        })
+        .into()
+    }
+
+    fn settings_page(&self) -> Element<'_, Message> {
+        container(
+            column![
+                section_title("System Preferences"),
+                Space::new().height(Length::Fixed(12.0)),
+                setting_row("Run at startup", self.startup_enabled),
+                Space::new().height(Length::Fixed(24.0)),
+                section_title("About"),
+                Space::new().height(Length::Fixed(12.0)),
+                about_panel(),
+            ]
+            .spacing(0)
+            .width(Length::Fill),
+        )
+        .padding(24)
+        .width(Length::Fill)
+        .height(Length::Fill)
+        .style(|_: &iced::Theme| iced::widget::container::Style {
+            background: Some(Background::Color(WINDOW_BG)),
+            ..Default::default()
+        })
+        .into()
+    }
+}
+
+pub fn title(_state: &BanglaBoard, _id: window::Id) -> String {
+    String::from("BanglaType Utility")
+}
+
+pub fn theme(_state: &BanglaBoard, _id: window::Id) -> iced::Theme {
+    iced::Theme::Dark
+}
+
+fn open_window() -> Task<Message> {
+    let settings = window::Settings {
+        size: iced::Size::new(640.0, 480.0),
+        resizable: false,
+        decorations: false,
+        ..window::Settings::default()
+    };
+
+    let (id, task) = window::open(settings);
+    task.map(move |_| Message::Opened(id))
+}
+
+fn load_fonts() -> Task<Message> {
+    Task::batch([
+        font::load(include_bytes!("../assets/fonts/JetBrainsMono-Regular.ttf").as_slice()).map(|_| Message::NoOp),
+        font::load(include_bytes!("../assets/fonts/JetBrainsMono-Medium.ttf").as_slice()).map(|_| Message::NoOp),
+    ])
+}
+
+fn app_event_stream() -> impl iced::futures::Stream<Item = Message> {
+    iced::stream::channel(100, async |output| {
+        if let Some(events) = APP_EVENTS.get().cloned() {
+            std::thread::spawn(move || {
+                let mut output = output;
+                while let Ok(event) = events.recv() {
+                    let sent =
+                        iced::futures::executor::block_on(output.send(Message::External(event)));
+
+                    if sent.is_err() {
+                        break;
+                    }
+                }
+            });
+        }
+
+        iced::futures::future::pending::<()>().await;
+    })
+}
+
+// ============================================================================
+// DIVIDERS
+// ============================================================================
+
+fn vertical_divider() -> Element<'static, Message> {
+    container(Space::new().width(Length::Fixed(1.0)).height(Length::Fill))
+        .width(Length::Fixed(1.0))
+        .height(Length::Fill)
+        .style(|_: &iced::Theme| iced::widget::container::Style {
+            background: Some(Background::Color(BORDER_LIGHT)),
+            ..Default::default()
+        })
+        .into()
+}
+
+// ============================================================================
+// SIDEBAR
+// ============================================================================
+
+fn side_nav(active: Page, id: window::Id) -> Element<'static, Message> {
+    container(
+        column![
+            mouse_area(
+                container(
+                    text("BanglaType")
+                        .size(15)
+                        .font(JB_MONO_MEDIUM)
+                        .color(PRIMARY_TEXT),
+                )
+                .padding(Padding { top: 16.0, right: 16.0, bottom: 32.0, left: 16.0 })
+                .width(Length::Fill)
+            )
+            .on_press(Message::DragWindow(id)),
+            container(
+                column![
+                    nav_item(Page::Main, active, "Typing Modes", &APPS_SVG),
+                    nav_item(Page::Settings, active, "Settings", &SETTINGS_SVG),
+                ]
+                .spacing(4)
+                .width(Length::Fill)
+            )
+            .padding(Padding { top: 0.0, right: 12.0, bottom: 0.0, left: 12.0 })
+            .width(Length::Fill),
+            Space::new().height(Length::Fill),
+            container(
+                exit_button()
+            )
+            .padding(Padding { top: 0.0, right: 12.0, bottom: 0.0, left: 12.0 })
+            .width(Length::Fill),
+        ]
+        .spacing(0),
+    )
+    .padding(Padding { top: 0.0, right: 0.0, bottom: 24.0, left: 0.0 })
+    .width(Length::Fixed(180.0))
+    .height(Length::Fill)
+    .style(|_: &iced::Theme| iced::widget::container::Style {
+        background: Some(Background::Color(SIDEBAR_BG)),
+        ..Default::default()
+    })
+    .into()
+}
+
+fn nav_item(
+    page: Page,
+    active: Page,
+    label: &'static str,
+    icon: &'static svg::Handle,
+) -> Element<'static, Message> {
+    let selected = page == active;
+    let icon_color = if selected { PRIMARY_TEXT } else { SECONDARY_TEXT };
+
+    button(
+        row![
+            if selected {
+                active_nav_indicator()
+            } else {
+                Space::new().width(Length::Fixed(2.0)).into()
+            },
+            Space::new().width(Length::Fixed(14.0)),
+            svg(icon.clone())
+                .width(Length::Fixed(16.0))
+                .height(Length::Fixed(16.0))
+                .style(move |_theme, _status| svg::Style {
+                    color: Some(icon_color),
+                }),
+            Space::new().width(Length::Fixed(10.0)),
+            text(label)
+                .size(13)
+                .font(if selected { JB_MONO_MEDIUM } else { JB_MONO }),
+            Space::new().width(Length::Fill),
+        ]
+        .align_y(iced::Alignment::Center)
+        .width(Length::Fill)
+        .height(Length::Fill),
+    )
+    .padding(0)
+    .height(Length::Fixed(36.0))
+    .width(Length::Fill)
+    .style(move |_, status| nav_button_style(status, selected))
+    .on_press(Message::Navigate(page))
+    .into()
+}
+
+fn active_nav_indicator() -> Element<'static, Message> {
+    container(Space::new().width(Length::Fixed(2.0)).height(Length::Fixed(16.0)))
+        .width(Length::Fixed(2.0))
+        .height(Length::Fixed(16.0))
+        .style(|_: &iced::Theme| iced::widget::container::Style {
+            background: Some(Background::Color(PRIMARY_TEXT)),
+            border: Border {
+                color: PRIMARY_TEXT,
+                width: 0.0,
+                radius: 1.0_f32.into(),
+            },
+            ..Default::default()
+        })
+        .into()
+}
+
+fn nav_button_style(
+    status: iced::widget::button::Status,
+    selected: bool,
+) -> iced::widget::button::Style {
+    let is_hovered = matches!(status, iced::widget::button::Status::Hovered);
+
+    let background = if selected {
+        Color::from_rgba(1.0, 1.0, 1.0, 0.05)
+    } else if is_hovered {
+        Color::from_rgba(1.0, 1.0, 1.0, 0.02)
+    } else {
+        TRANSPARENT
+    };
+
+    let text_color = if selected {
+        PRIMARY_TEXT
+    } else if is_hovered {
+        Color::from_rgba(1.0, 1.0, 1.0, 0.8)
+    } else {
+        Color::from_rgba(1.0, 1.0, 1.0, 0.5)
+    };
+
+    iced::widget::button::Style {
+        background: Some(Background::Color(background)),
+        text_color,
+        border: Border {
+            color: TRANSPARENT,
+            width: 0.0,
+            radius: 6.0_f32.into(),
+        },
+        shadow: Default::default(),
+        snap: false,
+    }
+}
+
+// ============================================================================
+// TITLE BAR
+// ============================================================================
+
+fn title_bar(id: window::Id) -> Element<'static, Message> {
+    mouse_area(
+        container(
+            row![
+                Space::new().width(Length::Fill),
+                button(
+                    text("-")
+                        .size(14)
+                        .font(JB_MONO_MEDIUM)
+                        .color(SECONDARY_TEXT)
+                        .align_y(iced::alignment::Vertical::Center),
+                )
+                .padding([0, 14])
+                .height(Length::Fixed(36.0))
+                .style(|_, status| title_button_style(status))
+                .on_press(Message::MinimizeWindow(id)),
+                button(
+                    text("\u{00D7}")
+                        .size(16)
+                        .font(JB_MONO_MEDIUM)
+                        .color(SECONDARY_TEXT)
+                        .align_y(iced::alignment::Vertical::Center),
+                )
+                .padding([0, 14])
+                .height(Length::Fixed(36.0))
+                .style(|_, status| close_button_style(status))
+                .on_press(Message::CloseWindow(id)),
+            ]
+            .align_y(iced::Alignment::Center),
+        )
+        .width(Length::Fill)
+        .height(Length::Fixed(36.0))
+        .style(|_: &iced::Theme| iced::widget::container::Style {
+            text_color: None,
+            background: Some(Background::Color(WINDOW_BG)),
+            border: Border {
+                color: TRANSPARENT,
+                width: 0.0,
+                radius: 0.0.into(),
+            },
+            ..Default::default()
+        }),
+    )
+    .on_press(Message::DragWindow(id))
+    .into()
+}
+
+fn close_button_style(status: iced::widget::button::Status) -> iced::widget::button::Style {
+    let hovered = matches!(status, iced::widget::button::Status::Hovered);
+    let background = if hovered {
+        Some(Background::Color(RED))
+    } else {
+        None
+    };
+    let text_color = if hovered {
+        PRIMARY_TEXT
+    } else {
+        SECONDARY_TEXT
+    };
+    iced::widget::button::Style {
+        background,
+        text_color,
+        border: Border::default(),
+        shadow: Default::default(),
+        snap: false,
+    }
+}
+
+fn title_button_style(status: iced::widget::button::Status) -> iced::widget::button::Style {
+    let background = if matches!(status, iced::widget::button::Status::Hovered) {
+        Some(Background::Color(ACTIVE_OVERLAY))
+    } else {
+        None
+    };
+    let text_color = if matches!(status, iced::widget::button::Status::Hovered) {
+        PRIMARY_TEXT
+    } else {
+        SECONDARY_TEXT
+    };
+    iced::widget::button::Style {
+        background,
+        text_color,
+        border: Border::default(),
+        shadow: Default::default(),
+        snap: false,
+    }
+}
+
+// ============================================================================
+// MODE CARDS
+// ============================================================================
+
+fn mode_card(
+    mode: TypingMode,
+    current: TypingMode,
+    icon_letter: &'static str,
+    label: &'static str,
+    shortcut: &'static str,
+) -> Element<'static, Message> {
+    let selected = mode == current;
+
+    button(
+        row![
+            row![
+                mode_icon(icon_letter, selected),
+                Space::new().width(Length::Fixed(12.0)),
+                text(label)
+                    .size(14)
+                    .font(JB_MONO_MEDIUM)
+                    .color(PRIMARY_TEXT),
+            ]
+            .spacing(0)
+            .align_y(iced::Alignment::Center)
+            .width(Length::Fill),
+            row![
+                shortcut_chip(shortcut, selected),
+                Space::new().width(Length::Fixed(12.0)),
+                if selected {
+                    active_indicator()
+                } else {
+                    Space::new().width(Length::Fixed(18.0)).into()
+                },
+            ]
+            .spacing(0)
+            .align_y(iced::Alignment::Center),
+        ]
+        .align_y(iced::Alignment::Center),
+    )
+    .padding(Padding::from([14.0_f32, 16.0]))
+    .height(Length::Fixed(52.0))
+    .width(Length::Fill)
+    .style(move |_, status| mode_button_style(status, selected))
+    .on_press(Message::SetMode(mode))
+    .into()
+}
+
+fn mode_icon(letter: &'static str, selected: bool) -> Element<'static, Message> {
+    container(
+        text(letter)
+            .size(12)
+            .font(JB_MONO_MEDIUM)
+            .color(if selected { PRIMARY_ACCENT } else { SECONDARY_TEXT }),
+    )
+    .width(Length::Fixed(24.0))
+    .height(Length::Fixed(24.0))
+    .align_x(iced::alignment::Horizontal::Center)
+    .align_y(iced::alignment::Vertical::Center)
+    .style(move |_| iced::widget::container::Style {
+        background: Some(Background::Color(if selected { ACTIVE_OVERLAY } else { TRANSPARENT })),
+        border: Border {
+            color: BORDER_LIGHT,
+            width: 1.0,
+            radius: RADIUS_COMP.into(),
+        },
+        ..Default::default()
+    })
+    .into()
+}
+
+fn shortcut_chip(label: &'static str, active: bool) -> Element<'static, Message> {
+    let bg = if active { TRANSPARENT } else { ACTIVE_OVERLAY };
+
+    container(
+        text(label)
+            .size(11)
+            .font(JB_MONO_MEDIUM)
+            .color(MUTED_TEXT),
+    )
+    .padding([6, 10])
+    .height(Length::Fixed(26.0))
+    .style(move |_| iced::widget::container::Style {
+        background: Some(Background::Color(bg)),
+        border: Border {
+            color: BORDER_LIGHT,
+            width: 1.0,
+            radius: RADIUS_COMP.into(),
+        },
+        ..Default::default()
+    })
+    .into()
+}
+
+fn active_indicator() -> Element<'static, Message> {
+    container(
+        container(Space::new().width(Length::Fixed(10.0)).height(Length::Fixed(10.0)))
+            .width(Length::Fixed(10.0))
+            .height(Length::Fixed(10.0))
+            .style(|_: &iced::Theme| iced::widget::container::Style {
+                text_color: None,
+                background: Some(Background::Color(PRIMARY_ACCENT)),
+                border: Border {
+                    color: PRIMARY_ACCENT,
+                    width: 0.0,
+                    radius: 5.0_f32.into(),
+                },
+                shadow: Default::default(),
+                snap: false,
+            }),
+    )
+    .width(Length::Fixed(18.0))
+    .height(Length::Fixed(18.0))
+    .align_x(iced::alignment::Horizontal::Center)
+    .align_y(iced::alignment::Vertical::Center)
+    .style(|_: &iced::Theme| iced::widget::container::Style {
+        text_color: None,
+        background: Some(Background::Color(Color::from_rgba(
+            PRIMARY_ACCENT.r,
+            PRIMARY_ACCENT.g,
+            PRIMARY_ACCENT.b,
+            0.1,
+        ))),
+        border: Border {
+            color: Color::from_rgba(PRIMARY_ACCENT.r, PRIMARY_ACCENT.g, PRIMARY_ACCENT.b, 0.0),
+            width: 0.0,
+            radius: 9.0_f32.into(),
+        },
+        shadow: Default::default(),
+        snap: false,
+    })
+    .into()
+}
+
+fn mode_button_style(
+    status: iced::widget::button::Status,
+    selected: bool,
+) -> iced::widget::button::Style {
+    let background = if selected {
+        ACTIVE_OVERLAY
+    } else if matches!(status, iced::widget::button::Status::Hovered) {
+        HOVER_OVERLAY
+    } else {
+        TRANSPARENT
+    };
+
+    let border_color = if selected {
+        PRIMARY_ACCENT
+    } else if matches!(status, iced::widget::button::Status::Hovered) {
+        BORDER_STANDARD
+    } else {
+        BORDER_LIGHT
+    };
+
+    iced::widget::button::Style {
+        background: Some(Background::Color(background)),
+        text_color: PRIMARY_TEXT,
+        border: Border {
+            color: border_color,
+            width: 1.0,
+            radius: RADIUS_BASE.into(),
+        },
+        shadow: Default::default(),
+        snap: false,
+    }
+}
+
+// ============================================================================
+// INFO NOTICE
+// ============================================================================
+
+fn info_notice(title: &'static str, body: &'static str) -> Element<'static, Message> {
+    container(
+        row![
+            container(
+                text("i")
+                    .size(20)
+                    .font(JB_MONO)
+                    .color(PRIMARY_TEXT),
+            )
+            .width(Length::Fixed(24.0))
+            .height(Length::Fixed(24.0))
+            .align_x(iced::alignment::Horizontal::Center)
+            .align_y(iced::alignment::Vertical::Center),
+            Space::new().width(Length::Fixed(12.0)),
+            column![
+                text(title)
+                    .size(13)
+                    .font(JB_MONO_MEDIUM)
+                    .color(PRIMARY_TEXT),
+                Space::new().height(Length::Fixed(2.0)),
+                text(body)
+                    .size(12)
+                    .font(JB_MONO_MEDIUM)
+                    .color(SECONDARY_TEXT),
+            ],
+        ]
+        .align_y(iced::Alignment::Start),
+    )
+    .padding(16)
+    .width(Length::Fill)
+    .style(|_: &iced::Theme| iced::widget::container::Style {
+        background: Some(Background::Color(ACTIVE_OVERLAY)),
+        border: Border {
+            color: BORDER_LIGHT,
+            width: 1.0,
+            radius: RADIUS_BASE.into(),
+        },
+        ..Default::default()
+    })
+    .into()
+}
+
+// ============================================================================
+// SETTINGS
+// ============================================================================
+
+fn section_title(label: &'static str) -> Element<'static, Message> {
+    text(label.to_uppercase())
+        .size(12)
+        .font(JB_MONO_MEDIUM)
+        .color(SECONDARY_TEXT)
+        .into()
+}
+
+fn setting_row(label: &'static str, enabled: bool) -> Element<'static, Message> {
+    button(
+        row![
+            text(label)
+                .size(13)
+                .font(JB_MONO_MEDIUM)
+                .color(PRIMARY_TEXT)
+                .align_y(iced::alignment::Vertical::Center)
+                .width(Length::Fill)
+                .height(Length::Fill),
+            toggle_switch_visual(enabled),
+        ]
+        .align_y(iced::Alignment::Center)
+        .height(Length::Fill),
+    )
+    .padding([0, 20])
+    .height(Length::Fixed(48.0))
+    .width(Length::Fill)
+    
+    .style(|_, status| mode_button_style(status, false))
+    .on_press(Message::ToggleStartup(!enabled))
+    .into()
+}
+
+fn toggle_switch_visual(enabled: bool) -> Element<'static, Message> {
+    let thumb = container(Space::new().width(Length::Fixed(14.0)).height(Length::Fixed(14.0)))
+        .width(Length::Fixed(14.0))
+        .height(Length::Fixed(14.0))
+        .style(|_: &iced::Theme| iced::widget::container::Style {
+            text_color: None,
+            background: Some(Background::Color(WINDOW_BG)),
+            border: Border {
+                color: WINDOW_BG,
+                width: 0.0,
+                radius: 7.0_f32.into(),
+            },
+            shadow: Default::default(),
+            snap: false,
+        });
+
+    let track_bg = if enabled { PRIMARY_ACCENT } else { BORDER_LIGHT };
+    let padding = if enabled {
+        Padding { top: 3.0, right: 3.0, bottom: 3.0, left: 17.0 }
+    } else {
+        Padding { top: 3.0, right: 17.0, bottom: 3.0, left: 3.0 }
+    };
+
+    container(
+        container(thumb)
+            .width(Length::Fixed(34.0))
+            .height(Length::Fixed(20.0))
+            .padding(padding)
+            .style(move |_: &iced::Theme| iced::widget::container::Style {
+                text_color: None,
+                background: Some(Background::Color(track_bg)),
+                border: Border {
+                    color: track_bg,
+                    width: 0.0,
+                    radius: 10.0_f32.into(),
+                },
+                shadow: Default::default(),
+                snap: false,
+            }),
+    )
+    .width(Length::Fixed(34.0))
+    .height(Length::Fixed(20.0))
+    .into()
+}
+
+// ============================================================================
+// ABOUT
+// ============================================================================
+
+fn about_panel() -> Element<'static, Message> {
+    container(
+        row![
+            row![
+                container(
+                    text(">_")
+                        .size(12)
+                        .font(JB_MONO_MEDIUM)
+                        .color(WINDOW_BG),
+                )
+                .width(Length::Fixed(40.0))
+                .height(Length::Fixed(40.0))
+                .align_x(iced::alignment::Horizontal::Center)
+                .align_y(iced::alignment::Vertical::Center)
+                .style(|_: &iced::Theme| iced::widget::container::Style {
+                    background: Some(Background::Color(PRIMARY_ACCENT)),
+                    border: Border {
+                        color: PRIMARY_ACCENT,
+                        width: 0.0,
+                        radius: RADIUS_COMP.into(),
+                    },
+                    ..Default::default()
+                }),
+                Space::new().width(Length::Fixed(12.0)),
+                column![
+                    text("Bangla Utility")
+                        .size(14)
+                        .font(JB_MONO_MEDIUM)
+                        .color(PRIMARY_TEXT),
+                    Space::new().height(Length::Fixed(2.0)),
+                    text("v1.0.4 (Build 42)")
+                        .size(11)
+                        .font(JB_MONO)
+                        .color(MUTED_TEXT),
+                ],
+            ]
+            .spacing(0)
+            .align_y(iced::Alignment::Center)
+            .width(Length::Fill),
+            button(
+                text("Check for Updates")
+                    .size(12)
+                    .font(JB_MONO_MEDIUM)
+                    .color(PRIMARY_TEXT),
+            )
+            .padding([8, 12])
+            .height(Length::Fixed(32.0))
+            .style(|_, status| about_button_style(status)),
+        ]
+        .align_y(iced::Alignment::Center),
+    )
+    .padding(16)
+    .height(Length::Fixed(64.0))
+    .width(Length::Fill)
+    .style(|_: &iced::Theme| iced::widget::container::Style {
+        background: Some(Background::Color(ACTIVE_OVERLAY)),
+        border: Border {
+            color: BORDER_LIGHT,
+            width: 1.0,
+            radius: RADIUS_BASE.into(),
+        },
+        ..Default::default()
+    })
+    .into()
+}
+
+fn about_button_style(
+    status: iced::widget::button::Status,
+) -> iced::widget::button::Style {
+    let background = if matches!(status, iced::widget::button::Status::Hovered) {
+        ACTIVE_OVERLAY
+    } else {
+        TRANSPARENT
+    };
+
+    iced::widget::button::Style {
+        background: Some(Background::Color(background)),
+        text_color: PRIMARY_TEXT,
+        border: Border {
+            color: BORDER_LIGHT,
+            width: 1.0,
+            radius: RADIUS_COMP.into(),
+        },
+        shadow: Default::default(),
+        snap: false,
+    }
+}
+
+// EXIT BUTTON
+// ============================================================================
+
+fn exit_button() -> Element<'static, Message> {
+    button(
+        row![
+            Space::new().width(Length::Fixed(16.0)),
+            svg(EXIT_SVG.clone())
+                .width(Length::Fixed(16.0))
+                .height(Length::Fixed(16.0))
+                .style(|_theme, _status| svg::Style {
+                    color: Some(RED),
+                }),
+            Space::new().width(Length::Fixed(10.0)),
+            text("Exit")
+                .size(13)
+                .font(JB_MONO_MEDIUM),
+            Space::new().width(Length::Fill),
+        ]
+        .align_y(iced::Alignment::Center)
+        .width(Length::Fill)
+        .height(Length::Fill),
+    )
+    .padding(0)
+    .height(Length::Fixed(36.0))
+    .width(Length::Fill)
+    .style(|_, status| exit_button_style(status))
+    .on_press(Message::Exit)
+    .into()
+}
+
+fn exit_button_style(status: iced::widget::button::Status) -> iced::widget::button::Style {
+    let hovered = matches!(status, iced::widget::button::Status::Hovered);
+
+    let background = if hovered {
+        RED_BG
+    } else {
+        TRANSPARENT
+    };
+
+    let text_color = RED;
+
+    iced::widget::button::Style {
+        background: Some(Background::Color(background)),
+        text_color,
+        border: Border {
+            color: TRANSPARENT,
+            width: 0.0,
+            radius: 6.0_f32.into(),
+        },
+        shadow: Default::default(),
+        snap: false,
+    }
+}

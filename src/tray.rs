@@ -1,8 +1,11 @@
 use std::thread;
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, anyhow};
 use tray_icon::menu::{Menu, MenuEvent, MenuId, MenuItem, PredefinedMenuItem};
-use tray_icon::{Icon, TrayIconBuilder, TrayIconEvent};
+use tray_icon::{Icon, MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+use windows::Win32::UI::WindowsAndMessaging::{
+    DispatchMessageW, GetMessageW, MSG, TranslateMessage,
+};
 
 use crate::app::{AppHandle, TypingMode};
 
@@ -53,6 +56,8 @@ fn run_tray(app: AppHandle) -> Result<()> {
 
     let _tray = TrayIconBuilder::new()
         .with_menu(Box::new(menu))
+        .with_menu_on_left_click(false)
+        .with_menu_on_right_click(true)
         .with_tooltip("Bangla Board")
         .with_icon(make_icon()?)
         .build()
@@ -60,7 +65,18 @@ fn run_tray(app: AppHandle) -> Result<()> {
 
     TrayIconEvent::set_event_handler(Some({
         let app = app.clone();
-        move |_event| app.show_window()
+        move |event| match event {
+            TrayIconEvent::Click {
+                button: MouseButton::Left,
+                button_state: MouseButtonState::Up,
+                ..
+            }
+            | TrayIconEvent::DoubleClick {
+                button: MouseButton::Left,
+                ..
+            } => app.show_window(),
+            _ => {}
+        }
     }));
 
     MenuEvent::set_event_handler(Some(move |event: MenuEvent| {
@@ -75,9 +91,28 @@ fn run_tray(app: AppHandle) -> Result<()> {
         }
     }));
 
-    // Keep the tray object alive for the process lifetime.
+    // Keep the tray object alive and let Windows dispatch tray/menu messages.
+    message_loop()
+}
+
+fn message_loop() -> Result<()> {
+    let mut msg = MSG::default();
     loop {
-        thread::park();
+        let status = unsafe { GetMessageW(&mut msg, None, 0, 0) };
+        let value = status.0;
+
+        if value == -1 {
+            return Err(anyhow!("GetMessageW failed"));
+        }
+
+        if value == 0 {
+            return Ok(());
+        }
+
+        unsafe {
+            let _ = TranslateMessage(&msg);
+            DispatchMessageW(&msg);
+        }
     }
 }
 
