@@ -1,6 +1,4 @@
-use iced::widget::{
-    button, column, container, mouse_area, row, svg, text, Space,
-};
+use iced::widget::{Space, button, column, container, mouse_area, row, svg, text};
 use iced::{Alignment, Background, Border, Color, Element, Length, Padding, window};
 
 use crate::ui::icons::{APPS_SVG, EXIT_SVG, SETTINGS_SVG};
@@ -86,7 +84,11 @@ fn nav_item(
     icon: &'static svg::Handle,
 ) -> Element<'static, Message> {
     let selected = page == active;
-    let icon_color = if selected { PRIMARY_TEXT } else { SECONDARY_TEXT };
+    let icon_color = if selected {
+        PRIMARY_TEXT
+    } else {
+        SECONDARY_TEXT
+    };
 
     button(
         row![
@@ -121,19 +123,23 @@ fn nav_item(
 }
 
 fn active_nav_indicator() -> Element<'static, Message> {
-    container(Space::new().width(Length::Fixed(2.0)).height(Length::Fixed(16.0)))
-        .width(Length::Fixed(2.0))
-        .height(Length::Fixed(16.0))
-        .style(|_: &iced::Theme| iced::widget::container::Style {
-            background: Some(Background::Color(PRIMARY_TEXT)),
-            border: Border {
-                color: PRIMARY_TEXT,
-                width: 0.0,
-                radius: 1.0_f32.into(),
-            },
-            ..Default::default()
-        })
-        .into()
+    container(
+        Space::new()
+            .width(Length::Fixed(2.0))
+            .height(Length::Fixed(16.0)),
+    )
+    .width(Length::Fixed(2.0))
+    .height(Length::Fixed(16.0))
+    .style(|_: &iced::Theme| iced::widget::container::Style {
+        background: Some(Background::Color(PRIMARY_TEXT)),
+        border: Border {
+            color: PRIMARY_TEXT,
+            width: 0.0,
+            radius: 1.0_f32.into(),
+        },
+        ..Default::default()
+    })
+    .into()
 }
 
 fn nav_button_style(
@@ -266,13 +272,9 @@ fn exit_button() -> Element<'static, Message> {
             svg(EXIT_SVG.clone())
                 .width(Length::Fixed(16.0))
                 .height(Length::Fixed(16.0))
-                .style(|_theme, _status| svg::Style {
-                    color: Some(RED),
-                }),
+                .style(|_theme, _status| svg::Style { color: Some(RED) }),
             Space::new().width(Length::Fixed(10.0)),
-            text("Exit")
-                .size(13)
-                .font(JB_MONO_MEDIUM),
+            text("Exit").size(13).font(JB_MONO_MEDIUM),
             Space::new().width(Length::Fill),
         ]
         .align_y(Alignment::Center)
@@ -290,11 +292,7 @@ fn exit_button() -> Element<'static, Message> {
 fn exit_button_style(status: iced::widget::button::Status) -> iced::widget::button::Style {
     let hovered = matches!(status, iced::widget::button::Status::Hovered);
 
-    let background = if hovered {
-        RED_BG
-    } else {
-        TRANSPARENT
-    };
+    let background = if hovered { RED_BG } else { TRANSPARENT };
 
     let text_color = RED;
 

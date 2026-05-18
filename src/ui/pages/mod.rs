@@ -1,2 +1,2 @@
-pub mod typing;
 pub mod settings;
+pub mod typing;

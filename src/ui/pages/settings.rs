@@ -1,9 +1,9 @@
-use iced::widget::{button, column, container, row, text, Space};
+use iced::widget::{Space, button, column, container, row, text};
 use iced::{Alignment, Background, Border, Element, Length, Padding};
 
+use crate::ui::Message;
 use crate::ui::styles::mode_button_style;
 use crate::ui::theme::*;
-use crate::ui::Message;
 
 pub fn view(startup_enabled: bool) -> Element<'static, Message> {
     container(
@@ -61,22 +61,30 @@ fn setting_row(label: &'static str, enabled: bool) -> Element<'static, Message> 
 }
 
 fn toggle_switch_visual(enabled: bool) -> Element<'static, Message> {
-    let thumb = container(Space::new().width(Length::Fixed(14.0)).height(Length::Fixed(14.0)))
-        .width(Length::Fixed(14.0))
-        .height(Length::Fixed(14.0))
-        .style(|_: &iced::Theme| iced::widget::container::Style {
-            text_color: None,
-            background: Some(Background::Color(WINDOW_BG)),
-            border: Border {
-                color: WINDOW_BG,
-                width: 0.0,
-                radius: 7.0_f32.into(),
-            },
-            shadow: Default::default(),
-            snap: false,
-        });
+    let thumb = container(
+        Space::new()
+            .width(Length::Fixed(14.0))
+            .height(Length::Fixed(14.0)),
+    )
+    .width(Length::Fixed(14.0))
+    .height(Length::Fixed(14.0))
+    .style(|_: &iced::Theme| iced::widget::container::Style {
+        text_color: None,
+        background: Some(Background::Color(WINDOW_BG)),
+        border: Border {
+            color: WINDOW_BG,
+            width: 0.0,
+            radius: 7.0_f32.into(),
+        },
+        shadow: Default::default(),
+        snap: false,
+    });
 
-    let track_bg = if enabled { PRIMARY_ACCENT } else { BORDER_LIGHT };
+    let track_bg = if enabled {
+        PRIMARY_ACCENT
+    } else {
+        BORDER_LIGHT
+    };
     let padding = if enabled {
         Padding {
             top: 3.0,
@@ -119,25 +127,20 @@ fn about_panel() -> Element<'static, Message> {
     container(
         row![
             row![
-                container(
-                    text(">_")
-                        .size(12)
-                        .font(JB_MONO_MEDIUM)
-                        .color(WINDOW_BG),
-                )
-                .width(Length::Fixed(40.0))
-                .height(Length::Fixed(40.0))
-                .align_x(iced::alignment::Horizontal::Center)
-                .align_y(iced::alignment::Vertical::Center)
-                .style(|_: &iced::Theme| iced::widget::container::Style {
-                    background: Some(Background::Color(PRIMARY_ACCENT)),
-                    border: Border {
-                        color: PRIMARY_ACCENT,
-                        width: 0.0,
-                        radius: RADIUS_COMP.into(),
-                    },
-                    ..Default::default()
-                }),
+                container(text(">_").size(12).font(JB_MONO_MEDIUM).color(WINDOW_BG),)
+                    .width(Length::Fixed(40.0))
+                    .height(Length::Fixed(40.0))
+                    .align_x(iced::alignment::Horizontal::Center)
+                    .align_y(iced::alignment::Vertical::Center)
+                    .style(|_: &iced::Theme| iced::widget::container::Style {
+                        background: Some(Background::Color(PRIMARY_ACCENT)),
+                        border: Border {
+                            color: PRIMARY_ACCENT,
+                            width: 0.0,
+                            radius: RADIUS_COMP.into(),
+                        },
+                        ..Default::default()
+                    }),
                 Space::new().width(Length::Fixed(12.0)),
                 column![
                     text("Bangla Utility")
@@ -181,9 +184,7 @@ fn about_panel() -> Element<'static, Message> {
     .into()
 }
 
-fn about_button_style(
-    status: iced::widget::button::Status,
-) -> iced::widget::button::Style {
+fn about_button_style(status: iced::widget::button::Status) -> iced::widget::button::Style {
     let background = if matches!(status, iced::widget::button::Status::Hovered) {
         ACTIVE_OVERLAY
     } else {
