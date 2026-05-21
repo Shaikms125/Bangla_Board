@@ -1,10 +1,10 @@
-use iced::widget::{button, column, container, row, text, Space};
+use iced::widget::{Space, button, column, container, row, text};
 use iced::{Alignment, Background, Border, Element, Length};
 
 use crate::app::TypingMode;
+use crate::ui::Message;
 use crate::ui::styles::mode_button_style;
 use crate::ui::theme::*;
-use crate::ui::Message;
 
 pub fn view(current_mode: TypingMode) -> Element<'static, Message> {
     container(
@@ -114,14 +114,22 @@ fn mode_icon(letter: &'static str, selected: bool) -> Element<'static, Message> 
         text(letter)
             .size(12)
             .font(JB_MONO_MEDIUM)
-            .color(if selected { PRIMARY_ACCENT } else { SECONDARY_TEXT }),
+            .color(if selected {
+                PRIMARY_ACCENT
+            } else {
+                SECONDARY_TEXT
+            }),
     )
     .width(Length::Fixed(24.0))
     .height(Length::Fixed(24.0))
     .align_x(iced::alignment::Horizontal::Center)
     .align_y(iced::alignment::Vertical::Center)
     .style(move |_| iced::widget::container::Style {
-        background: Some(Background::Color(if selected { ACTIVE_OVERLAY } else { TRANSPARENT })),
+        background: Some(Background::Color(if selected {
+            ACTIVE_OVERLAY
+        } else {
+            TRANSPARENT
+        })),
         border: Border {
             color: BORDER_LIGHT,
             width: 1.0,
@@ -135,42 +143,41 @@ fn mode_icon(letter: &'static str, selected: bool) -> Element<'static, Message> 
 fn shortcut_chip(label: &'static str, active: bool) -> Element<'static, Message> {
     let bg = if active { TRANSPARENT } else { ACTIVE_OVERLAY };
 
-    container(
-        text(label)
-            .size(11)
-            .font(JB_MONO_MEDIUM)
-            .color(MUTED_TEXT),
-    )
-    .padding([6, 10])
-    .height(Length::Fixed(26.0))
-    .style(move |_| iced::widget::container::Style {
-        background: Some(Background::Color(bg)),
-        border: Border {
-            color: BORDER_LIGHT,
-            width: 1.0,
-            radius: RADIUS_COMP.into(),
-        },
-        ..Default::default()
-    })
-    .into()
+    container(text(label).size(11).font(JB_MONO_MEDIUM).color(MUTED_TEXT))
+        .padding([6, 10])
+        .height(Length::Fixed(26.0))
+        .style(move |_| iced::widget::container::Style {
+            background: Some(Background::Color(bg)),
+            border: Border {
+                color: BORDER_LIGHT,
+                width: 1.0,
+                radius: RADIUS_COMP.into(),
+            },
+            ..Default::default()
+        })
+        .into()
 }
 
 fn active_indicator() -> Element<'static, Message> {
     container(
-        container(Space::new().width(Length::Fixed(10.0)).height(Length::Fixed(10.0)))
-            .width(Length::Fixed(10.0))
-            .height(Length::Fixed(10.0))
-            .style(|_: &iced::Theme| iced::widget::container::Style {
-                text_color: None,
-                background: Some(Background::Color(PRIMARY_ACCENT)),
-                border: Border {
-                    color: PRIMARY_ACCENT,
-                    width: 0.0,
-                    radius: 5.0_f32.into(),
-                },
-                shadow: Default::default(),
-                snap: false,
-            }),
+        container(
+            Space::new()
+                .width(Length::Fixed(10.0))
+                .height(Length::Fixed(10.0)),
+        )
+        .width(Length::Fixed(10.0))
+        .height(Length::Fixed(10.0))
+        .style(|_: &iced::Theme| iced::widget::container::Style {
+            text_color: None,
+            background: Some(Background::Color(PRIMARY_ACCENT)),
+            border: Border {
+                color: PRIMARY_ACCENT,
+                width: 0.0,
+                radius: 5.0_f32.into(),
+            },
+            shadow: Default::default(),
+            snap: false,
+        }),
     )
     .width(Length::Fixed(18.0))
     .height(Length::Fixed(18.0))
@@ -185,7 +192,12 @@ fn active_indicator() -> Element<'static, Message> {
             0.1,
         ))),
         border: Border {
-            color: iced::Color::from_rgba(PRIMARY_ACCENT.r, PRIMARY_ACCENT.g, PRIMARY_ACCENT.b, 0.0),
+            color: iced::Color::from_rgba(
+                PRIMARY_ACCENT.r,
+                PRIMARY_ACCENT.g,
+                PRIMARY_ACCENT.b,
+                0.0,
+            ),
             width: 0.0,
             radius: 9.0_f32.into(),
         },
@@ -198,16 +210,11 @@ fn active_indicator() -> Element<'static, Message> {
 fn info_notice(title: &'static str, body: &'static str) -> Element<'static, Message> {
     container(
         row![
-            container(
-                text("i")
-                    .size(20)
-                    .font(JB_MONO)
-                    .color(PRIMARY_TEXT),
-            )
-            .width(Length::Fixed(24.0))
-            .height(Length::Fixed(24.0))
-            .align_x(iced::alignment::Horizontal::Center)
-            .align_y(iced::alignment::Vertical::Center),
+            container(text("i").size(20).font(JB_MONO).color(PRIMARY_TEXT),)
+                .width(Length::Fixed(24.0))
+                .height(Length::Fixed(24.0))
+                .align_x(iced::alignment::Horizontal::Center)
+                .align_y(iced::alignment::Vertical::Center),
             Space::new().width(Length::Fixed(12.0)),
             column![
                 text(title)

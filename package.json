@@ -1,0 +1,6 @@
+{
+  "dependencies": {
+    "bijoy-unicode-converter": "^0.1.2",
+    "bn-ansi-to-unicode": "^1.0.1"
+  }
+}

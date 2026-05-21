@@ -105,7 +105,7 @@ impl BanglaBoard {
             Message::MinimizeWindow(_id) => {
                 unsafe {
                     use windows::Win32::UI::WindowsAndMessaging::{
-                        GetForegroundWindow, ShowWindow, SW_MINIMIZE,
+                        GetForegroundWindow, SW_MINIMIZE, ShowWindow,
                     };
                     let hwnd = GetForegroundWindow();
                     if !hwnd.is_invalid() {

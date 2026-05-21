@@ -1,6 +1,6 @@
 use crossbeam_channel::Receiver;
 use iced::futures::SinkExt;
-use iced::{font, Task, window};
+use iced::{Task, font, window};
 use once_cell::sync::OnceCell;
 
 use crate::app::AppEvent;
