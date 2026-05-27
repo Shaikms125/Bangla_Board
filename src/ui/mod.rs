@@ -20,7 +20,12 @@ pub enum Message {
     Navigate(Page),
     ToggleStartup(bool),
     ToggleStartupFailed(bool),
-    StartupConfigLoaded(bool),
+    ToggleUnicodeRef(bool),
+    ToggleUnicodeRefFailed(bool),
+    StartupConfigLoaded(bool, bool),
+    AddBlacklistEntry,
+    FileSelected(Option<std::path::PathBuf>),
+    RemoveBlacklistEntry(usize),
     Exit,
     MinimizeWindow(window::Id),
     DragWindow(window::Id),
@@ -34,6 +39,7 @@ pub enum Message {
 pub enum Page {
     Main,
     Settings,
+    Blacklist,
 }
 
 pub struct BanglaBoard {
@@ -42,28 +48,42 @@ pub struct BanglaBoard {
     pub(crate) mode: TypingMode,
     pub(crate) page: Page,
     pub(crate) startup_enabled: bool,
+    pub(crate) unicode_ref_after: bool,
+    pub(crate) blacklist_cache: Vec<String>,
     pub(crate) window: Option<window::Id>,
 }
 
 impl BanglaBoard {
-    pub fn boot((app, events): (AppHandle, Receiver<AppEvent>)) -> (Self, Task<Message>) {
+    pub fn boot((app, events, start_in_tray): (AppHandle, Receiver<AppEvent>, bool)) -> (Self, Task<Message>) {
         window_manager::init_app_events(events.clone());
+        let blacklist_cache = app.blacklist().lock().unwrap().clone();
         let state = Self {
             mode: app.mode(),
             app,
             events,
             page: Page::Main,
             startup_enabled: false,
+            unicode_ref_after: false,
+            blacklist_cache,
             window: None,
         };
 
-        let open = window_manager::open_window();
         let fonts = window_manager::load_fonts();
         let load_config = Task::perform(
-            async { config::is_startup_enabled().unwrap_or(false) },
-            Message::StartupConfigLoaded,
+            async { 
+                let startup = config::is_startup_enabled().unwrap_or(false);
+                let unicode_ref = config::is_unicode_ref_after_enabled().unwrap_or(false);
+                (startup, unicode_ref)
+            },
+            |(startup, unicode_ref)| Message::StartupConfigLoaded(startup, unicode_ref),
         );
-        (state, Task::batch([open, fonts, load_config]))
+        let startup_tasks = if start_in_tray {
+            vec![fonts, load_config]
+        } else {
+            vec![window_manager::open_window(), fonts, load_config]
+        };
+
+        (state, Task::batch(startup_tasks))
     }
 
     pub fn update(&mut self, message: Message) -> Task<Message> {
@@ -94,8 +114,55 @@ impl BanglaBoard {
                 self.startup_enabled = revert_to;
                 Task::none()
             }
-            Message::StartupConfigLoaded(enabled) => {
-                self.startup_enabled = enabled;
+            Message::ToggleUnicodeRef(enabled) => {
+                self.unicode_ref_after = enabled;
+                self.app.set_unicode_ref_after(enabled);
+                Task::perform(
+                    async move { config::set_unicode_ref_after_enabled(enabled).is_ok() },
+                    move |success| {
+                        if success {
+                            Message::NoOp
+                        } else {
+                            Message::ToggleUnicodeRefFailed(!enabled)
+                        }
+                    },
+                )
+            }
+            Message::ToggleUnicodeRefFailed(revert_to) => {
+                self.unicode_ref_after = revert_to;
+                self.app.set_unicode_ref_after(revert_to);
+                Task::none()
+            }
+            Message::StartupConfigLoaded(startup, unicode_ref) => {
+                self.startup_enabled = startup;
+                self.unicode_ref_after = unicode_ref;
+                self.app.set_unicode_ref_after(unicode_ref);
+                Task::none()
+            }
+            Message::AddBlacklistEntry => {
+                Task::perform(
+                    async { rfd::AsyncFileDialog::new().add_filter("Executable", &["exe"]).pick_file().await.map(|f| f.path().to_path_buf()) },
+                    Message::FileSelected,
+                )
+            }
+            Message::FileSelected(Some(path)) => {
+                if let Some(name) = path.file_name().and_then(|n| n.to_str()) {
+                    let name = name.to_string();
+                    if !self.blacklist_cache.contains(&name) {
+                        self.blacklist_cache.push(name);
+                        *self.app.blacklist().lock().unwrap() = self.blacklist_cache.clone();
+                        let _ = config::set_blacklist(&self.blacklist_cache);
+                    }
+                }
+                Task::none()
+            }
+            Message::FileSelected(None) => Task::none(),
+            Message::RemoveBlacklistEntry(index) => {
+                if index < self.blacklist_cache.len() {
+                    self.blacklist_cache.remove(index);
+                    *self.app.blacklist().lock().unwrap() = self.blacklist_cache.clone();
+                    let _ = config::set_blacklist(&self.blacklist_cache);
+                }
                 Task::none()
             }
             Message::Exit => {
@@ -180,7 +247,8 @@ impl BanglaBoard {
     fn main_area(&self) -> Element<'_, Message> {
         match self.page {
             Page::Main => pages::typing::view(self.mode),
-            Page::Settings => pages::settings::view(self.startup_enabled),
+            Page::Settings => pages::settings::view(self.startup_enabled, self.unicode_ref_after),
+            Page::Blacklist => pages::blacklist::view(&self.blacklist_cache)
         }
     }
 }

@@ -1,7 +1,7 @@
 use iced::widget::{Space, button, column, container, mouse_area, row, svg, text};
 use iced::{Alignment, Background, Border, Color, Element, Length, Padding, window};
 
-use crate::ui::icons::{APPS_SVG, EXIT_SVG, SETTINGS_SVG};
+use crate::ui::icons::{APPS_SVG, EXIT_SVG, SETTINGS_SVG, SHIELD_SVG};
 use crate::ui::theme::*;
 use crate::ui::{Message, Page};
 
@@ -38,6 +38,7 @@ pub fn side_nav(active: Page, id: window::Id) -> Element<'static, Message> {
             container(
                 column![
                     nav_item(Page::Main, active, "Typing Modes", &APPS_SVG),
+                    nav_item(Page::Blacklist, active, "Blacklist", &SHIELD_SVG),
                     nav_item(Page::Settings, active, "Settings", &SETTINGS_SVG),
                 ]
                 .spacing(4)

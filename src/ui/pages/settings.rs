@@ -5,12 +5,16 @@ use crate::ui::Message;
 use crate::ui::styles::mode_button_style;
 use crate::ui::theme::*;
 
-pub fn view(startup_enabled: bool) -> Element<'static, Message> {
+pub fn view(startup_enabled: bool, unicode_ref_after: bool) -> Element<'static, Message> {
     container(
         column![
             section_title("System Preferences"),
             Space::new().height(Length::Fixed(12.0)),
-            setting_row("Run at startup", startup_enabled),
+            setting_row("Run at startup", startup_enabled, Message::ToggleStartup),
+            Space::new().height(Length::Fixed(24.0)),
+            section_title("Unicode Preferences"),
+            Space::new().height(Length::Fixed(12.0)),
+            setting_row("Type Ref after consonant (like Classic)", unicode_ref_after, Message::ToggleUnicodeRef),
             Space::new().height(Length::Fixed(24.0)),
             section_title("About"),
             Space::new().height(Length::Fixed(12.0)),
@@ -37,7 +41,10 @@ fn section_title(label: &'static str) -> Element<'static, Message> {
         .into()
 }
 
-fn setting_row(label: &'static str, enabled: bool) -> Element<'static, Message> {
+fn setting_row<F>(label: &'static str, enabled: bool, toggle_msg: F) -> Element<'static, Message>
+where
+    F: Fn(bool) -> Message + 'static,
+{
     button(
         row![
             text(label)
@@ -56,7 +63,7 @@ fn setting_row(label: &'static str, enabled: bool) -> Element<'static, Message> 
     .height(Length::Fixed(48.0))
     .width(Length::Fill)
     .style(|_, status| mode_button_style(status, false))
-    .on_press(Message::ToggleStartup(!enabled))
+    .on_press(toggle_msg(!enabled))
     .into()
 }
 

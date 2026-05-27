@@ -27,7 +27,7 @@ pub fn view(current_mode: TypingMode) -> Element<'static, Message> {
                     current_mode,
                     "E",
                     "English",
-                    "CTRL ALT E",
+                    "CTRL ALT V",
                 ),
                 mode_card(
                     TypingMode::Unicode,

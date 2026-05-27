@@ -35,6 +35,25 @@ pub fn translate(mode: TypingMode, key: KeyStroke) -> Option<&'static str> {
     }
 }
 
+/// In Unicode mode, when preceded by hasanta (`্`), a kar key produces
+/// the corresponding independent vowel (shoroborno) instead.
+/// Returns `None` for non-vowel keys (ro-fola, jo-fola, reph, etc.)
+pub fn bijoy_unicode_hasanta_vowel(key: KeyStroke) -> Option<&'static str> {
+    let ch = ascii_key(key.vk, key.shift)?;
+    match ch {
+        'c' => Some("এ"),   // e-kar (ে) → independent E
+        'C' => Some("ঐ"),   // oi-kar (ৈ) → independent OI
+        'f' => Some("আ"),   // a-kar (া) → independent AA
+        's' => Some("উ"),   // u-kar (ু) → independent U
+        'S' => Some("ঊ"),   // uu-kar (ূ) → independent UU
+        'd' => Some("ই"),   // i-kar (ি) → independent I
+        'D' => Some("ঈ"),   // ii-kar (ী) → independent II
+        'a' => Some("ঋ"),   // ri-kar (ৃ) → independent RI
+        'X' => Some("ঔ"),   // au-kar (ৗ) → independent OUH
+        _ => None,
+    }
+}
+
 pub fn is_bijoy_consonant(ch: &str) -> bool {
     let base = matches!(
         ch,
@@ -218,7 +237,9 @@ pub fn is_bijoy_consonant(ch: &str) -> bool {
             | "ù"
             | "¯^"
             | "¯§"
-            | "¯­"
+            | "¯ø"
+            | "Q\u{201E}"
+            | "Q\u{00AB}"
             | "nè"
             | "ý"
             | "þ"
@@ -287,6 +308,9 @@ pub fn bijoy_classic_jukto(first: &str, second: &str) -> Option<&'static str> {
         ("”Q", "e") => Some("”Q¡"), // চ্ছ্ব
         ("P", "T") => Some("”T"),   // চ্ঞ
         ("P", "e") => Some("P¡"),   // চ্ব
+
+        // ছ series
+        ("Q", "i") => Some("Q«"), // ছ + ro-fola
 
         // জ series
         ("R", "R") => Some("¾"),  // জ্জ
@@ -434,7 +458,7 @@ pub fn bijoy_classic_jukto(first: &str, second: &str) -> Option<&'static str> {
         ("m", "d") => Some("ù"),   // স্ফ
         ("m", "e") => Some("¯^"),  // স্ব
         ("m", "g") => Some("¯§"),  // স্ম
-        ("m", "j") => Some("¯­"),   // স্ল
+        ("m", "j") => Some("¯ø"),   // স্ল
 
         // হ series
         ("n", "Y") => Some("nè"), // হ্ণ
@@ -515,6 +539,7 @@ fn handle_ri_kar(consonant: &str) -> Option<ClassicKarReplacement> {
     match consonant {
         // Special case glyphs for ri kar
         "n" => Some(ClassicKarReplacement::Static("\u{00FC}")), // hri
+        "Q" => Some(ClassicKarReplacement::Static("Q„")), // ছ + ri-kar → Q«
         // Alternate case for visual purposes
         _ if ALTERNATIVE_KAR_CONSONANTS.contains(&consonant) => {
             Some(ClassicKarReplacement::Owned(format!("{consonant}\u{2026}")))
@@ -993,6 +1018,49 @@ mod tests {
                     alt: false,
                 }),
                 Some(expected)
+            );
+        }
+    }
+
+    #[test]
+    fn unicode_hasanta_vowel_returns_vowels_for_kar_keys() {
+        let cases = [
+            (0x43, false, "এ"),   // c → e-kar
+            (0x43, true, "ঐ"),    // C → oi-kar
+            (0x46, false, "আ"),   // f → a-kar
+            (0x53, false, "উ"),   // s → u-kar
+            (0x53, true, "ঊ"),    // S → uu-kar
+            (0x44, false, "ই"),   // d → i-kar
+            (0x44, true, "ঈ"),    // D → ii-kar
+            (0x41, false, "ঋ"),   // a → ri-kar
+            (0x58, true, "ঔ"),    // X → au-kar
+        ];
+
+        for (vk, shift, expected) in cases {
+            assert_eq!(
+                bijoy_unicode_hasanta_vowel(KeyStroke { vk, shift, ctrl: false, alt: false }),
+                Some(expected)
+            );
+        }
+    }
+
+    #[test]
+    fn unicode_hasanta_vowel_returns_none_for_non_vowel_keys() {
+        // These should NOT produce independent vowels
+        let non_vowels = [
+            (0x5A, false),  // z → ro-fola
+            (0x5A, true),   // Z → jo-fola
+            (0x41, true),   // A → reph
+            (0x48, false),  // h → ব (consonant)
+            (0x4A, false),  // j → ক (consonant)
+            (0x47, false),  // g → hasanta itself
+            (0x47, true),   // G → দাড়ি
+        ];
+
+        for (vk, shift) in non_vowels {
+            assert_eq!(
+                bijoy_unicode_hasanta_vowel(KeyStroke { vk, shift, ctrl: false, alt: false }),
+                None
             );
         }
     }
